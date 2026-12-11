@@ -1677,7 +1677,7 @@ function translateKey(e) {
 const CP437_HI = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ';
 function unicodeToCP437(u) {
   if (u < 128) return u;
-  if (u === 0xA5) return 0x9D; // yen sign (JIS keyboards)
+  if (u === 0xA5) return 0x5C; // yen key on JIS keyboards types a backslash, as on Japanese PCs
   const i = CP437_HI.indexOf(String.fromCharCode(u));
   return i >= 0 ? 128 + i : -1;
 }
