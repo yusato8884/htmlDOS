@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>htmlDOS - MS-DOS 4.00 Emulator</title>
+<meta name="description" content="MS-DOS 4.00, built from Microsoft's open-source release, booting on an 8086 PC emulator written in JavaScript.">
+<meta name="claude:search" content="A browser PC emulator that boots MS-DOS 4.00 built from Microsoft's open-source release. A beige CRT monitor shows the DOS prompt; type commands, load or save floppy and hard-disk images, change CPU speed and reboot. Like a retro IBM PC/AT in a web page, a DOSBox-style virtual machine.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a hobbyist's bench — warm, tactile, a little nostalgic, never cluttered
+   IDEA: a late-80s PC on a desk: CRT monitor on top, system unit with drive bays below
+   PICTURE: the live DOS screen inside a beige bezel; the controls are the drive bays and switches
+   COLOUR and TYPE: putty beige plastic, CRT black glass, one amber power-LED accent; IBM Plex Sans JP
+   LAYOUT: modest title, monitor (the working thing) dominant, system unit panel beneath, soft-keys for phones */
+:root{color-scheme:light dark;--bg:light-dark(#d9d3c4,#17181b);--ink:light-dark(#22201b,#e8e4da);--sub:light-dark(#5d574b,#a49e91);
+--putty:#e4ddca;--putty2:#cfc6ae;--puttyEdge:#f4efe2;--shade:#a79d84;--glass:#0b0d0c;--led:#ffb000;--ledg:#38e06a;--btn:#f1ebdb;--btnInk:#2a2620}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans JP",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1060px;margin:0 auto;padding:clamp(14px,3vw,32px) max(3vw,10px) 40px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:14px}
+.ttl{flex:1 1 auto;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}
+@media(max-width:600px){header{flex-wrap:wrap}}
+#btnLang{flex:none}
+h1{font-size:clamp(24px,3.4vw,34px);line-height:1.05;margin:0;font-weight:700;text-wrap:balance}
+header p{margin:0;color:var(--sub);font-size:14px}
+</style>
+<div class="wrap">
+<header>
+  <div class="ttl">
+    <h1 data-i18n="title">MS-DOS 4.00 Emulator</h1>
+    <p data-i18n="sub">MS-DOS built from Microsoft's open-source release, booting on an 8086 PC written in JavaScript</p>
+  </div>
+  <button id="btnLang" lang="ja">日本語に切り替える</button>
+</header>
+
+<style>
+.monitor{background:linear-gradient(170deg,var(--puttyEdge),var(--putty) 18%,var(--putty2));border-radius:22px;padding:clamp(12px,2.6vw,30px) clamp(12px,2.6vw,30px) clamp(10px,1.6vw,18px);
+box-shadow:0 2px 0 var(--puttyEdge) inset,0 -3px 0 var(--shade) inset,0 24px 40px -18px rgba(0,0,0,.55)}
+.bezel{background:#2b2a26;border-radius:14px;padding:clamp(8px,1.6vw,18px);box-shadow:inset 0 3px 8px rgba(0,0,0,.7),0 1px 0 var(--puttyEdge)}
+.screen{position:relative;aspect-ratio:4/3;background:var(--glass);border-radius:10px/14px;overflow:hidden;cursor:text;outline:none}
+.screen canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.screen::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 3px),radial-gradient(120% 90% at 30% 10%,rgba(255,255,255,.07),transparent 55%),radial-gradient(100% 100% at 50% 50%,transparent 62%,rgba(0,0,0,.45))}
+.screen.focus{box-shadow:0 0 0 3px var(--led)}
+.screen:fullscreen{border-radius:0;aspect-ratio:auto;background:#000}
+.screen:fullscreen canvas{object-fit:contain}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;color:#cfc8b6;font-size:15px;text-align:center;padding:20px;z-index:2}
+.overlay[hidden]{display:none}
+.badge{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;color:#6b6352;font-size:13px}
+.brand{font-weight:700;letter-spacing:.02em;color:#5a5243}
+.power{display:flex;align-items:center;gap:8px}
+.ledp{width:10px;height:10px;border-radius:50%;background:var(--ledg);box-shadow:0 0 8px var(--ledg)}
+.hint{font-size:13px;color:var(--sub);margin:8px 2px 0}
+</style>
+<section class="monitor" aria-label="Monitor">
+  <div class="bezel">
+    <div class="screen" id="screen" tabindex="0" aria-label="DOS screen. Click to type">
+      <canvas id="cv" width="640" height="400"></canvas>
+      <div class="overlay" id="ov" data-i18n="loading">Unpacking disk images…</div>
+    </div>
+  </div>
+  <div class="badge"><span class="brand">pipo PC/AT 4.00</span><span class="power"><span id="stat" data-i18n="stopped">Stopped</span><span class="ledp" aria-hidden="true"></span></span></div>
+</section>
+
+<p class="hint" data-i18n-html="hint">Click (or tap) the screen, then type. Type <b>HELP</b> for a list of things to try.</p>
+<div class="paste" id="pastebox">
+  <textarea id="pastetext" data-i18n-ph="pastePh" placeholder="Plain ASCII text to type into DOS (for example, a batch file)"></textarea>
+  <div class="row"><button id="pasteGo" data-i18n="pasteGo">Type it</button><button id="pasteClose" data-i18n="close">Close</button></div>
+</div>
+<details class="soft" id="soft">
+  <summary data-i18n="softKeys">Special keys for phones and tablets</summary>
+  <div class="keys" id="keys"></div>
+</details>
+
+
+<style>
+.soft{margin-top:14px}
+.soft summary{cursor:pointer;font-size:14px;color:var(--sub);padding:6px 0}
+.keys{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.keys button{min-width:44px;min-height:44px;padding:4px 8px;font-size:13px}
+.keys button.held{background:var(--led);border-color:#a06c00}
+.paste{display:none;margin-top:10px;gap:8px;flex-direction:column}
+.paste.open{display:flex}
+.paste textarea{font:15px/1.4 ui-monospace,Consolas,monospace;min-height:90px;padding:8px;border-radius:8px;border:1px solid #9b917a;background:var(--btn);color:var(--btnInk)}
+#kin{position:absolute;left:-9999px;top:0;width:1px;height:1px;opacity:0}
+footer{margin-top:22px;font-size:13px;color:var(--sub)}
+footer a{color:inherit}
+</style>
+<style>
+.unit{margin-top:18px;background:linear-gradient(180deg,var(--puttyEdge),var(--putty) 12%,var(--putty2));border-radius:14px;padding:14px;color:#2a2620;
+box-shadow:0 -3px 0 var(--shade) inset,0 18px 30px -18px rgba(0,0,0,.5)}
+.bays{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.bay{background:#d6ceb7;border-radius:8px;padding:10px 12px;box-shadow:inset 0 2px 4px rgba(0,0,0,.18)}
+.bay h3{margin:0 0 2px;font-size:16px;display:flex;align-items:center;gap:8px}
+.slot{height:8px;border-radius:4px;background:#2b2a26;margin:6px 0 8px;box-shadow:inset 0 2px 3px #000}
+.dled{width:9px;height:9px;border-radius:50%;background:#5c3a00;transition:background .05s}
+.dled.on{background:var(--led);box-shadow:0 0 8px var(--led)}
+.bay .info{font-size:13px;color:#5d574b;margin:0 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+button,select{font:inherit;font-size:14px;min-height:40px;padding:6px 12px;border-radius:7px;border:1px solid #9b917a;background:var(--btn);color:var(--btnInk);cursor:pointer;
+box-shadow:0 2px 0 #9b917a}
+button:active{transform:translateY(2px);box-shadow:none}
+button:focus-visible,select:focus-visible{outline:3px solid var(--led);outline-offset:1px}
+button.warn{background:#3a3631;color:#f3ede0;border-color:#1f1c19;box-shadow:0 2px 0 #000}
+.switches{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid #b9af96}
+.switches label{font-size:14px;display:flex;align-items:center;gap:6px}
+.msg{font-size:13px;color:#4b4538;margin:10px 0 0;min-height:1.4em}
+@media(max-width:720px){.bays{grid-template-columns:1fr}}
+</style>
+<section class="unit" aria-label="System unit">
+  <div class="bays" id="bays"></div>
+  <div class="switches">
+    <button class="warn" id="btnReset" data-i18n="reset">Reset</button>
+    <button id="btnCAD">Ctrl+Alt+Del</button>
+    <label><span data-i18n="boot">Boot</span> <select id="selBoot"><option value="128" data-i18n="bootC">C: hard disk</option><option value="0" data-i18n="bootA">A: floppy</option></select></label>
+    <label><span data-i18n="speed">Speed</span> <select id="selSpeed">
+      <option value="330000" data-i18n="spXT">PC/XT 4.77MHz class</option>
+      <option value="1500000" data-i18n="spAT">PC/AT 8MHz class</option>
+      <option value="8000000" selected data-i18n="sp386">386 33MHz class</option>
+      <option value="40000000" data-i18n="spMax">Maximum</option></select></label>
+    <button id="btnPaste" data-i18n="paste">Paste text</button>
+    <button id="btnFull" data-i18n="full">Fullscreen</button>
+    <button id="btnFactory" data-i18n="factory">Reset disks</button>
+  </div>
+  <p class="msg" id="msg" role="status"></p>
+</section>
+
+
+<textarea id="kin" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-hidden="true"></textarea>
+<footer data-i18n-html="footer"></footer>
+</div>
+
+<script>
+/*__FONTS__*/
+/*__CPU__*/
+/*__PC__*/
+/*__KEYS__*/
+const IMG = { A: '__IMG_A__', B: '__IMG_B__', C: '__IMG_C__' };
+const IMG_TAG = '__IMG_TAG__';
+</script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const screenEl = $('screen'), cv = $('cv'), ov = $('ov'), msgEl = $('msg'), statEl = $('stat');
+const ctx = cv.getContext('2d');
+const imgData = ctx.createImageData(640, 400);
+const pix = new Uint32Array(imgData.data.buffer);
+const I18N = {
+  en: {
+    title: 'MS-DOS 4.00 Emulator', sub: "MS-DOS built from Microsoft's open-source release, booting on an 8086 PC written in JavaScript",
+    langBtn: '日本語に切り替える', loading: 'Unpacking disk images…', stopped: 'Stopped',
+    hint: 'Click (or tap) the screen, then type. Type <b>HELP</b> for a list of things to try.',
+    pastePh: 'Plain ASCII text to type into DOS (for example, a batch file)', pasteGo: 'Type it', close: 'Close',
+    softKeys: 'Special keys for phones and tablets', reset: 'Reset', boot: 'Boot', bootC: 'C: hard disk', bootA: 'A: floppy',
+    speed: 'Speed', spXT: 'PC/XT 4.77MHz class', spAT: 'PC/AT 8MHz class', sp386: '386 33MHz class', spMax: 'Maximum',
+    paste: 'Paste text', full: 'Fullscreen', factory: 'Reset disks', factoryArm: 'Press again to reset',
+    load: 'Load', save: 'Save (.zip)', eject: 'Eject',
+    nameA: 'A: floppy', nameB: 'B: floppy', nameC: 'C: hard disk', sizeA: '1.44MB boot disk', sizeB: '1.44MB blank disk', sizeC: '30MB',
+    empty: '(empty)', modified: '(changes saved)',
+    footer: 'MS-DOS 4.00 source: <a href="https://github.com/microsoft/MS-DOS">github.com/microsoft/MS-DOS</a> (MIT License). The CPU, BIOS and hardware are emulated by this page\'s own code: <a href="https://github.com/yusato8884/htmlDOS">github.com/yusato8884/htmlDOS</a> (MIT License). Changes to the disks are saved automatically in this browser.',
+    m_ejected: (d) => `Ejected ${d}:`, m_nodisk: (d) => `There is no disk in ${d}:`, m_nodl: 'Saving files is not available in this view',
+    m_saved: (f) => `Saved ${f}`, m_cancel: 'Save cancelled', m_savefail: (e) => 'Could not save: ' + e,
+    m_inserted: (f, d, c) => `Inserted ${f} into ${d}:` + (c ? ' (takes effect after Reset)' : ''), m_loadfail: (e) => 'Could not load: ' + e,
+    m_notzip: 'Not a zip file', m_zipmethod: 'Unsupported zip compression method', m_nombr: 'Not a hard-disk image with an MBR',
+    m_reset: 'Reset done', m_bootnext: (d) => `Will boot from ${d}: on the next reset`, m_nofull: 'Could not enter fullscreen',
+    m_typed: 'Typed the text', m_typedskip: (n) => `Typed the text (skipped ${n} characters DOS cannot use)`,
+    m_factory: 'Disks restored to their original state and rebooted', m_noboot: (e) => 'Could not start: ' + e,
+    m_nods: 'This browser does not support DecompressionStream'
+  },
+  ja: {
+    title: 'MS-DOS 4.00 エミュレーター', sub: 'Microsoft公開のソースからビルドしたDOSを、JavaScriptの8086 PCで起動',
+    langBtn: 'Switch to English', loading: 'ディスクイメージを展開しています…', stopped: '停止中',
+    hint: '画面をクリック(タップ)してからキーボードで入力。<b>HELP</b> と打つと試せるコマンド一覧が出ます。',
+    pastePh: 'DOSに打ち込みたい英数字のテキスト(例: バッチファイルの中身)', pasteGo: '入力する', close: '閉じる',
+    softKeys: 'スマホ・タブレット用の特殊キー', reset: 'リセット', boot: '起動', bootC: 'C: ハードディスク', bootA: 'A: フロッピー',
+    speed: '速度', spXT: 'PC/XT 4.77MHz 相当', spAT: 'PC/AT 8MHz 相当', sp386: '386 33MHz 相当', spMax: '最大',
+    paste: 'テキストを貼り付け', full: '全画面', factory: 'ディスクを初期状態に', factoryArm: 'もう一度押すと初期化',
+    load: '読み込み', save: '保存(.zip)', eject: '取り出し',
+    nameA: 'A: フロッピー', nameB: 'B: フロッピー', nameC: 'C: ハードディスク', sizeA: '1.44MB 起動ディスク', sizeB: '1.44MB 空ディスク', sizeC: '30MB',
+    empty: '(空)', modified: '(変更を保存済み)',
+    footer: 'MS-DOS 4.00 のソース: <a href="https://github.com/microsoft/MS-DOS">github.com/microsoft/MS-DOS</a>(MIT License)。CPU・BIOS・周辺機器はこのページ独自のエミュレーションです: <a href="https://github.com/yusato8884/htmlDOS">github.com/yusato8884/htmlDOS</a>(MIT License)。ディスクへの変更はこのブラウザ内に自動保存されます。',
+    m_ejected: (d) => `${d}: を取り出しました`, m_nodisk: (d) => `${d}: にディスクが入っていません`, m_nodl: 'この表示ではファイル保存が使えません',
+    m_saved: (f) => `${f} を保存しました`, m_cancel: '保存をキャンセルしました', m_savefail: (e) => '保存できませんでした: ' + e,
+    m_inserted: (f, d, c) => `${f} を ${d}: に入れました` + (c ? '(リセットすると反映されます)' : ''), m_loadfail: (e) => '読み込めませんでした: ' + e,
+    m_notzip: 'zip形式ではありません', m_zipmethod: 'この圧縮方式のzipには対応していません', m_nombr: 'MBR付きのハードディスクイメージではありません',
+    m_reset: 'リセットしました', m_bootnext: (d) => `次のリセットから ${d}: で起動します`, m_nofull: '全画面にできませんでした',
+    m_typed: '入力しました', m_typedskip: (n) => `入力しました(DOSで使えない文字 ${n} 個を省きました)`,
+    m_factory: 'ディスクを初期状態に戻して再起動しました', m_noboot: (e) => '起動できませんでした: ' + e,
+    m_nods: 'このブラウザは DecompressionStream に未対応です'
+  }
+};
+let lang = 'en';
+try { const l = localStorage.getItem('htmldos-lang'); if (l === 'ja' || l === 'en') lang = l; } catch (e) {}
+const T = (k) => I18N[lang][k];
+const say = (t) => { msgEl.textContent = t; };
+
+const pc = new PC({ font16: FONT16_B64, font8: FONT8_B64, speed: 8000000 });
+const DRIVES = [{ key: 'A', idx: 0 }, { key: 'B', idx: 1 }, { key: 'C', idx: 2 }];
+const factory = {};
+let downloads = null;
+const inClaude = !!(window.claude && typeof window.claude.use === 'function');
+
+// ---- bays UI ----
+$('bays').innerHTML = DRIVES.map(d => `
+  <div class="bay">
+    <h3><span class="dled" id="led${d.key}"></span><span data-i18n="name${d.key}"></span></h3>
+    <div class="slot"></div>
+    <p class="info" id="info${d.key}"></p>
+    <div class="row">
+      <button data-act="load" data-d="${d.key}" data-i18n="load"></button>
+      <button data-act="save" data-d="${d.key}" data-i18n="save"></button>
+      ${d.idx < 2 ? `<button data-act="eject" data-d="${d.key}" data-i18n="eject"></button>` : ''}
+    </div>
+    <input type="file" id="file${d.key}" accept=".img,.ima,.vfd,.dsk,.zip" hidden>
+  </div>`).join('');
+
+// ---- gzip / zip helpers ----
+async function gunzipB64(b64) {
+  const bin = atob(b64); const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  const ds = new DecompressionStream('gzip');
+  const buf = await new Response(new Blob([u]).stream().pipeThrough(ds)).arrayBuffer();
+  return new Uint8Array(buf);
+}
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u) { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZip(name, data) {
+  const nm = new TextEncoder().encode(name), crc = crc32(data), n = data.length;
+  const lh = new DataView(new ArrayBuffer(30));
+  lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 10, true); lh.setUint32(14, crc, true); lh.setUint32(18, n, true); lh.setUint32(22, n, true); lh.setUint16(26, nm.length, true);
+  const ch = new DataView(new ArrayBuffer(46));
+  ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 10, true); ch.setUint32(16, crc, true); ch.setUint32(20, n, true); ch.setUint32(24, n, true); ch.setUint16(28, nm.length, true);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true); end.setUint32(12, 46 + nm.length, true); end.setUint32(16, 30 + nm.length + n, true);
+  return new Blob([lh, nm, data, ch, nm, end]);
+}
+async function unzipFirst(u) {
+  const dv = new DataView(u.buffer, u.byteOffset, u.byteLength);
+  if (dv.getUint32(0, true) !== 0x04034b50) throw new Error(T('m_notzip'));
+  const method = dv.getUint16(8, true), csize = dv.getUint32(18, true), nlen = dv.getUint16(26, true), xlen = dv.getUint16(28, true);
+  const start = 30 + nlen + xlen;
+  const body = u.subarray(start, start + csize);
+  if (method === 0) return body.slice();
+  if (method === 8) return new Uint8Array(await new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  throw new Error(T('m_zipmethod'));
+}
+
+// ---- persistence (IndexedDB, best effort) ----
+let dbp = null;
+function idb() {
+  if (dbp) return dbp;
+  dbp = new Promise((res) => {
+    try {
+      const rq = indexedDB.open('msdos4-emu', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('disks');
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => res(null);
+    } catch (e) { res(null); }
+  });
+  return dbp;
+}
+async function dbGet(k) { const db = await idb(); if (!db) return null; return new Promise(r => { try { const q = db.transaction('disks').objectStore('disks').get(k); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); } catch (e) { r(null); } }); }
+async function dbPut(k, v) { const db = await idb(); if (!db) return; return new Promise(r => { try { const t = db.transaction('disks', 'readwrite'); t.objectStore('disks').put(v, k); t.oncomplete = () => r(); t.onerror = () => r(); } catch (e) { r(); } }); }
+async function dbClear() { const db = await idb(); if (!db) return; return new Promise(r => { try { const t = db.transaction('disks', 'readwrite'); t.objectStore('disks').clear(); t.oncomplete = () => r(); t.onerror = () => r(); } catch (e) { r(); } }); }
+async function persist() {
+  for (const d of DRIVES) {
+    const disk = pc.disks[d.idx];
+    if (disk && disk.dirty) {
+      disk.dirty = false;
+      await dbPut(d.key, { tag: IMG_TAG, data: disk.data, name: disk.label || '' });
+      if (!disk.label && driveState[d.key] && !driveState[d.key].mod) { driveState[d.key].mod = true; showInfo(d); }
+    }
+  }
+}
+setInterval(persist, 3000);
+addEventListener('pagehide', persist);
+
+// label: file name for a loaded image, '' for the built-in disk; mod: restored with saved changes
+const driveState = {};
+function showInfo(d) {
+  const s = driveState[d.key] || {};
+  $('info' + d.key).textContent = !s.has ? T('empty') : (s.label || (T('size' + d.key) + (s.mod ? ' ' + T('modified') : '')));
+}
+function insert(d, data, label, mod) {
+  pc.setDisk(d.idx, data);
+  if (pc.disks[d.idx]) pc.disks[d.idx].label = label || '';
+  driveState[d.key] = { has: !!data, label: label || '', mod: !!mod };
+  showInfo(d);
+}
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = 'htmlDOS - ' + T('title');
+  for (const el of document.querySelectorAll('[data-i18n]')) { if (el.id === 'ov' && ov.hidden) continue; el.textContent = T(el.dataset.i18n); }
+  for (const el of document.querySelectorAll('[data-i18n-html]')) el.innerHTML = T(el.dataset.i18nHtml);
+  for (const el of document.querySelectorAll('[data-i18n-ph]')) el.placeholder = T(el.dataset.i18nPh);
+  const lb = $('btnLang'); lb.textContent = T('langBtn'); lb.lang = lang === 'en' ? 'ja' : 'en';
+  if (statEl.dataset.i18n && pc.cycles) delete statEl.dataset.i18n;
+  for (const d of DRIVES) showInfo(d);
+}
+$('btnLang').onclick = () => {
+  lang = lang === 'en' ? 'ja' : 'en';
+  try { localStorage.setItem('htmldos-lang', lang); } catch (e) {}
+  applyLang();
+  if (matchMedia('(pointer:fine)').matches) focusKbd();
+};
+applyLang();
+
+// ---- audio ----
+let actx = null, osc = null, gain = null;
+function audioInit() {
+  if (actx) { if (actx.state === 'suspended') actx.resume().catch(() => {}); return; }
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    gain = actx.createGain(); gain.gain.value = 0; gain.connect(actx.destination);
+    osc = actx.createOscillator(); osc.type = 'square'; osc.frequency.value = 800; osc.connect(gain); osc.start();
+  } catch (e) { actx = null; }
+}
+pc.onSpeaker = (f) => { if (!actx) return; if (f > 20 && f < 20000) { osc.frequency.setValueAtTime(f, actx.currentTime); gain.gain.setTargetAtTime(0.05, actx.currentTime, 0.005); } else gain.gain.setTargetAtTime(0, actx.currentTime, 0.005); };
+pc.onBeep = () => { if (!actx) return; const t = actx.currentTime; osc.frequency.setValueAtTime(880, t); gain.gain.setValueAtTime(0.05, t); gain.gain.setValueAtTime(0, t + 0.12); };
+
+// ---- keyboard ----
+const kin = $('kin');
+let stickCtrl = false, stickAlt = false;
+const focusKbd = () => { kin.value = '  '; kin.focus({ preventScroll: true }); screenEl.classList.add('focus'); };
+screenEl.addEventListener('pointerdown', (e) => { e.preventDefault(); audioInit(); focusKbd(); });
+screenEl.addEventListener('click', focusKbd);
+screenEl.addEventListener('focus', focusKbd);
+kin.addEventListener('blur', () => screenEl.classList.remove('focus'));
+function sendKey(k) { if (!k) return; pc.keyDown(k.scan, k.code); pc.keyUp(k.scan); }
+function fakeEvent(code, key, mods) { return { code, key, ctrlKey: !!mods.ctrl || stickCtrl, altKey: !!mods.alt || stickAlt, shiftKey: !!mods.shift }; }
+function clearSticky() { stickCtrl = stickAlt = false; document.querySelectorAll('.keys .held').forEach(b => b.classList.remove('held')); }
+kin.addEventListener('keydown', (e) => {
+  audioInit();
+  if (e.isComposing || e.key === 'Process' || e.key === 'Unidentified') return;
+  const ev = (stickCtrl || stickAlt) ? fakeEvent(e.code, e.key, { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey }) : e;
+  const k = translateKey(ev);
+  if (!k) return;
+  e.preventDefault();
+  if (e.repeat && k.code === 0) return;
+  pc.keyDown(k.scan, k.code);
+  if (stickCtrl || stickAlt) { pc.keyUp(k.scan); clearSticky(); }
+});
+kin.addEventListener('keyup', (e) => {
+  const k = translateKey(e);
+  if (k) { e.preventDefault(); pc.keyUp(k.scan); }
+});
+kin.addEventListener('input', (e) => {
+  // soft keyboards that do not send usable keydown events
+  if (e.inputType === 'deleteContentBackward') sendKey({ scan: 0x0E, code: 0x0E08 });
+  else if (e.inputType === 'insertLineBreak') sendKey({ scan: 0x1C, code: 0x1C0D });
+  else if (e.data) for (const ch of e.data) {
+    if (stickCtrl && /[a-z]/i.test(ch)) { const k = charToKey(ch); sendKey({ scan: k.scan, code: (k.scan << 8) | (ch.toUpperCase().charCodeAt(0) - 64) }); clearSticky(); }
+    else sendKey(charToKey(ch));
+  }
+  kin.value = '  ';
+});
+
+// soft keys
+const SOFT = [['Esc', 'Escape'], ['Tab', 'Tab'], ['Ctrl', 'ctrl'], ['Alt', 'alt'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ['←', 'ArrowLeft'], ['→', 'ArrowRight'],
+  ['Home', 'Home'], ['End', 'End'], ['PgUp', 'PageUp'], ['PgDn', 'PageDown'], ['Ins', 'Insert'], ['Del', 'Delete'],
+  ['F1', 'F1'], ['F2', 'F2'], ['F3', 'F3'], ['F4', 'F4'], ['F5', 'F5'], ['F6', 'F6'], ['F7', 'F7'], ['F8', 'F8'], ['F9', 'F9'], ['F10', 'F10'], ['Ctrl+C', 'ctrlc'], ['Ctrl+Break', 'break']];
+$('keys').innerHTML = SOFT.map(([l, c]) => `<button data-k="${c}">${l}</button>`).join('');
+$('keys').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const c = b.dataset.k;
+  audioInit();
+  if (c === 'ctrl') { stickCtrl = !stickCtrl; b.classList.toggle('held', stickCtrl); return; }
+  if (c === 'alt') { stickAlt = !stickAlt; b.classList.toggle('held', stickAlt); return; }
+  if (c === 'ctrlc') { sendKey({ scan: 0x2E, code: 0x2E03 }); return; }
+  if (c === 'break') { pc.keyDown(0x46, -1); pc.keyUp(0x46); return; }
+  sendKey(translateKey(fakeEvent(c, '', {})));
+  clearSticky();
+  focusKbd();
+});
+
+// ---- buttons ----
+$('bays').addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = DRIVES.find(x => x.key === b.dataset.d);
+  if (b.dataset.act === 'load') $('file' + d.key).click();
+  else if (b.dataset.act === 'eject') { insert(d, null); say(T('m_ejected')(d.key)); }
+  else if (b.dataset.act === 'save') {
+    const disk = pc.disks[d.idx];
+    if (!disk) { say(T('m_nodisk')(d.key)); return; }
+    const fname = `drive_${d.key}.zip`, blob = makeZip(`drive_${d.key}.img`, disk.data);
+    if (inClaude) {
+      if (!downloads) { say(T('m_nodl')); return; }
+      try { await downloads.save({ filename: fname, data: blob }); say(T('m_saved')(fname)); }
+      catch (err) { say(err && err.code === 'declined' ? T('m_cancel') : T('m_savefail')(err && (err.message || err.code))); }
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      say(T('m_saved')(fname));
+    }
+  }
+});
+for (const d of DRIVES) {
+  $('file' + d.key).addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      let u = new Uint8Array(await f.arrayBuffer());
+      if (/\.zip$/i.test(f.name)) u = await unzipFirst(u);
+      if (d.idx < 2) new Disk(u, false); // validates size
+      else if (u.length < 512 * 16 * 63 || u[510] !== 0x55 || u[511] !== 0xAA) throw new Error(T('m_nombr'));
+      insert(d, u, f.name);
+      pc.disks[d.idx].dirty = true;
+      say(T('m_inserted')(f.name, d.key, d.idx === 2));
+    } catch (err) { say(T('m_loadfail')(err.message)); }
+  });
+}
+$('btnReset').onclick = () => { audioInit(); pc.bootDrive = +$('selBoot').value; pc.reset(); say(T('m_reset')); focusKbd(); };
+$('btnCAD').onclick = () => { pc.bootDrive = +$('selBoot').value; pc.keyDown(0x1D, 0); pc.keyDown(0x38, 0); pc.keyDown(0x53, 0x5300); pc.keyUp(0x53); pc.keyUp(0x38); pc.keyUp(0x1D); focusKbd(); };
+$('selSpeed').onchange = (e) => { pc.speed = +e.target.value; focusKbd(); };
+$('selBoot').onchange = (e) => { pc.bootDrive = +e.target.value; say(T('m_bootnext')(pc.bootDrive ? 'C' : 'A')); };
+$('btnFull').onclick = () => { try { const p = screenEl.requestFullscreen(); if (p && p.catch) p.catch(() => say(T('m_nofull'))); } catch (e) { say(T('m_nofull')); } focusKbd(); };
+$('btnPaste').onclick = () => { $('pastebox').classList.add('open'); $('pastetext').focus(); };
+$('pasteClose').onclick = () => $('pastebox').classList.remove('open');
+$('pasteGo').onclick = () => {
+  const t = $('pastetext').value.replace(/\r\n?/g, '\n');
+  let skipped = 0;
+  for (const ch of t) { const k = charToKey(ch); if (k) sendKey(k); else skipped++; }
+  $('pastebox').classList.remove('open');
+  say(skipped ? T('m_typedskip')(skipped) : T('m_typed'));
+  focusKbd();
+};
+$('btnFactory').onclick = async () => {
+  const fb = $('btnFactory');
+  if (fb.dataset.armed !== '1') { fb.dataset.armed = '1'; fb.textContent = T('factoryArm'); setTimeout(() => { fb.dataset.armed = ''; fb.textContent = T('factory'); }, 4000); return; }
+  fb.dataset.armed = ''; fb.textContent = T('factory');
+  await dbClear();
+  for (const d of DRIVES) insert(d, factory[d.key].slice(), '');
+  pc.reset(); say(T('m_factory'));
+};
+
+// ---- main loop ----
+let last = 0, blinkT = 0, ipsAcc = 0, ipsT = 0, ledT = { 0: 0, 1: 0, 128: 0 }, lastAct = 0;
+function loop(t) {
+  requestAnimationFrame(loop);
+  if (!last) last = t;
+  const dt = Math.min(50, t - last); last = t;
+  const now = () => performance.now();
+  pc.frame(dt, now() + 14, now);
+  ipsAcc += pc.executed;
+  if (pc.diskActivity !== lastAct) { lastAct = pc.diskActivity; ledT[pc.lastDisk] = t; }
+  for (const d of DRIVES) $('led' + d.key).classList.toggle('on', t - (ledT[d.idx < 2 ? d.idx : 128] || -1e9) < 120);
+  pc.render(pix, (t % 533) < 266, (t % 1066) < 533);
+  ctx.putImageData(imgData, 0, 0);
+  if (t - ipsT > 1000) { delete statEl.dataset.i18n; statEl.textContent = (ipsAcc / ((t - ipsT) / 1000) / 1e6).toFixed(1) + ' MIPS'; ipsAcc = 0; ipsT = t; }
+}
+
+// ---- boot ----
+(async () => {
+  try {
+    if (typeof DecompressionStream === 'undefined') throw new Error(T('m_nods'));
+    for (const d of DRIVES) factory[d.key] = await gunzipB64(IMG[d.key]);
+    for (const d of DRIVES) {
+      const saved = await dbGet(d.key);
+      if (saved && saved.tag === IMG_TAG && saved.data) insert(d, new Uint8Array(saved.data), saved.name || '', true);
+      else insert(d, factory[d.key].slice(), '');
+    }
+    pc.bootDrive = 0x80;
+    pc.reset();
+    ov.hidden = true;
+    requestAnimationFrame(loop);
+    if (matchMedia('(pointer:fine)').matches) focusKbd();
+  } catch (err) {
+    ov.textContent = T('m_noboot')(err.message);
+  }
+  try { if (inClaude) downloads = await window.claude.use('downloads'); } catch (e) { downloads = null; }
+})();
+}
+</script>
+</body>
+</html>
